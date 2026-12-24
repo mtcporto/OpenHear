@@ -3,6 +3,8 @@ name: Build OpenHear Android APK
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,11 +17,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Setup Java
@@ -30,9 +34,19 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
 
       - name: Install JavaScript dependencies
         run: npm ci
+
+      - name: Run checks
+        run: |
+          npm run lint
+          npm run typecheck
+          npm run test:capacitor
+          npm run test:braces-security
 
       - name: Build web assets and sync Capacitor
         run: npm run cap:sync
@@ -45,9 +59,13 @@ jobs:
 
       - name: Collect APK
         run: |
-          find android -type f -name '*.apk' -print
-          apk_path="$(find android -type f -name '*.apk' | head -n 1)"
-          test -n "$apk_path"
+          set -euo pipefail
+          apk_path=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk_path"
+          unzip -tq "$apk_path"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          "$apksigner" verify "$apk_path"
           cp "$apk_path" openhear-debug.apk
 
       - name: Upload Gradle build log
@@ -64,3 +82,56 @@ jobs:
           name: openhear-debug-apk
           path: openhear-debug.apk
           if-no-files-found: error
+
+  publish-apk:
+    # Pull requests and manual runs must never receive release write permissions.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'mtcporto/OpenHear'
+    needs: build-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: android-debug-release
+      cancel-in-progress: false
+    steps:
+      - name: Download verified APK from this run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: openhear-debug-apk
+          path: apk
+
+      - name: Publish versioned Android test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=apk/openhear-debug.apk
+          test -s "$apk"
+          unzip -tq "$apk"
+          digest="$(sha256sum "$apk" | cut -d' ' -f1)"
+          size="$(stat -c %s "$apk")"
+          tag="android-debug-${GITHUB_SHA:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          current_main() { gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha; }
+          if [ "$(current_main)" != "$GITHUB_SHA" ]; then
+            echo "Main advanced; keeping the last verified release."
+            exit 0
+          fi
+          printf 'APK Android de teste (assembleDebug), instalação manual fora da Play Store. Não é uma versão assinada para distribuição. Builds debug podem exigir desinstalação para atualizar.\n\nCommit: %s\nWorkflow: https://github.com/%s/actions/runs/%s\nSHA-256: %s\nTamanho: %s bytes\n' \
+            "$GITHUB_SHA" "$GH_REPO" "$GITHUB_RUN_ID" "$digest" "$size" > release-notes.txt
+          gh release create "$tag" "$apk" --draft --target "$GITHUB_SHA" \
+            --title "OpenHear Android (debug) - ${GITHUB_SHA:0:12}" --notes-file release-notes.txt
+          asset_url="$(gh release view "$tag" --json assets --jq '.assets[] | select(.name == "openhear-debug.apk" and .state == "uploaded") | .apiUrl')"
+          test -n "$asset_url"
+          asset="$(gh api "$asset_url")"
+          jq -e --arg digest "sha256:$digest" --argjson size "$size" \
+            '.state == "uploaded" and .digest == $digest and .size == $size' <<< "$asset" >/dev/null
+          if [ "$(current_main)" != "$GITHUB_SHA" ]; then
+            echo "Main advanced during upload; leaving draft unpublished."
+            exit 0
+          fi
+          # GitHub's latest/download endpoint only serves non-prerelease releases.
+          # The artifact remains explicitly identified as a debug test build.
+          gh release edit "$tag" --draft=false --latest
+          gh release view "$tag" --json url,tagName,isDraft,assets
