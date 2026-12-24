@@ -1,9 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useAudioEngine } from '@/hooks/useAudioEngine';
+import { isNativeAudioAvailable } from '@/lib/nativeAudio';
 import { BUILT_IN_PRESETS, loadCustomPresets, saveCustomPreset, type Preset } from '@/lib/presets';
 import { type AudioDiagnostics, type EngineSettings } from '@/lib/AudioEngine';
+
+const subscribeToPlatform = () => () => {};
+const serverIsNative = () => false;
 
 const DEFAULT_SETTINGS: EngineSettings = { ...BUILT_IN_PRESETS.fala, inputDeviceId: '', outputDeviceId: '' };
 const LISTENING_PROFILES = [
@@ -16,6 +20,7 @@ const STATUS_LABEL = { idle: 'Pronto para começar', starting: 'Preparando o áu
 
 export default function AudioApp() {
   const engine = useAudioEngine();
+  const isNative = useSyncExternalStore(subscribeToPlatform, isNativeAudioAvailable, serverIsNative);
   const { isActive, start: startEngine, updateSettings: updateEngineSettings, calibrateGate } = engine;
   const [settings, setSettings] = useState<EngineSettings>(DEFAULT_SETTINGS);
   const [selectedProfile, setSelectedProfile] = useState('speech');
@@ -109,7 +114,15 @@ export default function AudioApp() {
       </section>
 
       <details open={showAdvanced} onToggle={(event) => setShowAdvanced(event.currentTarget.open)} className="rounded-[1.75rem] border border-border bg-panel shadow-[0_8px_30px_rgba(31,27,22,0.05)]"><summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 text-sm font-bold sm:px-6"><span>Mais opções</span><span className="text-xl font-normal text-accent" aria-hidden="true">{showAdvanced ? '−' : '+'}</span></summary><div className="space-y-5 border-t border-border px-5 py-5 sm:px-6"><p className="text-sm leading-relaxed text-muted">Estas opções são úteis para quem está ajudando a configurar o aparelho.</p><AdvancedSettings settings={settings} setSettings={setSettings} engine={engine} updateSetting={updateSetting} calibrate={handleCalibrate} controlsLocked={controlsLocked} allPresets={allPresets} applyPreset={applyPreset} presetName={presetName} setPresetName={setPresetName} savePreset={handleSavePreset} /></div></details>
-      <p className="px-3 text-center text-xs leading-relaxed text-muted">Use fones confortáveis e mantenha o volume baixo. O OpenHear é experimental e não substitui uma avaliação audiológica.</p>
+      <footer className="space-y-2 px-3 text-center text-xs leading-relaxed text-muted">
+        <p>Use fones confortáveis e mantenha o volume baixo. O OpenHear é experimental e não substitui uma avaliação audiológica.</p>
+        {!isNative && (
+          <p>
+            <a className="underline underline-offset-2 transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" href="https://github.com/mtcporto/OpenHear/releases/latest/download/openhear-debug.apk">Baixar APK para Android</a>
+            {' · Versão de teste, instalação manual'}
+          </p>
+        )}
+      </footer>
     </div>
   );
 }
