@@ -42,7 +42,7 @@
     "node": "24.x"
   },
   "overrides": {
-    "tar": "^7.5.22",
+    "tar": "8.2.3",
     "@next/eslint-plugin-next": {
       "fast-glob": "$fast-glob"
     },

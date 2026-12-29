@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 
-// Capacitor 5 expects tar's CommonJS default export. tar 7 exposes named
+// Capacitor 5 expects tar's CommonJS default export. tar 7 and 8 expose named
 // exports, so keep the security update and adapt the legacy CLI import.
 let manifestPath;
 try {

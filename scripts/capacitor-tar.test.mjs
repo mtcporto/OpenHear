@@ -6,7 +6,7 @@ import path from 'node:path';
 import * as tar from 'tar';
 import { extractTemplate } from '@capacitor/cli/dist/util/template.js';
 
-test('Capacitor 5 extracts templates using patched tar 7', async (t) => {
+test('Capacitor 5 extracts templates using patched tar 8', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'capacitor-tar-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const input = path.join(dir, 'input');
